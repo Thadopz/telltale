@@ -58,7 +58,10 @@ func (s *Service) SearchChanges(ctx context.Context, q Query) (ChangeDataset, er
 func capabilities(src SourceConfig) []string {
 	var tools []string
 	if src.Kind == KindPrometheus || src.Kind == KindReplay {
-		tools = append(tools, "discover_metrics", "query_metrics", "query_metric_batch", "inspect_service", "compare_windows")
+		tools = append(tools, "discover_metrics", "describe_metrics", "query_metrics", "query_metric_batch", "inspect_service", "compare_windows")
+	}
+	if src.Kind == KindPrometheus && len(src.EntityLinks) > 0 {
+		tools = append(tools, "resolve_entities")
 	}
 	if src.Kind == KindLoki || src.Kind == KindReplay {
 		tools = append(tools, "search_logs")

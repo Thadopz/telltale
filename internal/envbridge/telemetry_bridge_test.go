@@ -105,7 +105,7 @@ func TestBridgeExposesUnifiedTelemetryToolsAndReplayMaterialization(t *testing.T
 		names = append(names, item.Name)
 		if item.Name == "inspect_service" || item.Name == "compare_windows" {
 			fields := item.InputSchema.Properties
-			for _, field := range []string{"service", "source", "metrics", "log_source", "trace_source"} {
+			for _, field := range []string{"service", "source", "metrics", "instance", "labels", "log_source", "trace_source"} {
 				want := item.Name == "compare_windows" || (field != "log_source" && field != "trace_source")
 				if _, exists := fields[field]; exists != want {
 					t.Fatalf("%s schema field %s present=%v, want %v", item.Name, field, exists, want)
@@ -120,6 +120,8 @@ func TestBridgeExposesUnifiedTelemetryToolsAndReplayMaterialization(t *testing.T
 		"compare_windows",
 		"analyze_propagation",
 		"discover_metrics",
+		"describe_metrics",
+		"resolve_entities",
 		"query_metrics",
 		"query_metric_batch",
 		"search_logs",

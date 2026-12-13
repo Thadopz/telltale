@@ -31,6 +31,7 @@ type ScanRequest struct {
 }
 
 type scanQuality struct {
+	Exploratory      bool   `json:"exploratory"`
 	Backend          string `json:"backend"`
 	FloorsConfigured bool   `json:"floors_configured"`
 
@@ -70,7 +71,10 @@ func (s *Session) ScanAnomalies(req ScanRequest, options ...ObservationOption) (
 		if err != nil {
 			return evidence.Envelope{}, err
 		}
-		quality := scanQuality{}
+		quality := scanQuality{
+			Exploratory: req.Threshold != detection.DefaultThreshold || req.Persistence != detection.DefaultPersistence ||
+				len(req.Services) > 0 || len(req.Metrics) > 0,
+		}
 		if err := req.resolve(catalog, seconds, &quality); err != nil {
 			return evidence.Envelope{}, err
 		}
@@ -240,6 +244,12 @@ func (req ScanRequest) envelope(result detection.Result, quality scanQuality) ev
 			"environment": req.Environment,
 			"case_id":     req.CaseID,
 		},
+	}
+	if quality.Exploratory {
+		scope.Fields["scan_mode"] = "exploratory"
+		summary += " Exploratory scan only. Do not promote its findings without a default scan."
+	} else {
+		scope.Fields["scan_mode"] = "default"
 	}
 	var observations []evidence.Observation
 	for _, c := range result.Candidates {

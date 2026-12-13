@@ -58,11 +58,19 @@ func TestScanAnomaliesMCP(t *testing.T) {
 		selector := `{app="api",env="test"}`
 		switch r.URL.Path {
 		case "/api/v1/label/__name__/values":
+			if q.Get("match[]") == `{__name__="cpu",app="api",env="test"}` {
+				fmt.Fprint(w, `{"status":"success","data":["cpu"]}`)
+				return
+			}
 			if q.Get("match[]") != selector {
 				t.Errorf("unscoped discovery: %v", q)
 			}
 			fmt.Fprint(w, `{"status":"success","data":["cpu"]}`)
 		case "/api/v1/query_range":
+			if q.Get("query") == "placement_info"+selector {
+				fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"placement_info","app":"api","env":"test","node":"n1"},"values":[[%d,"1"]]}]}}`, start.Unix())
+				return
+			}
 			if q.Get("query") != "cpu"+selector || q.Get("step") != "15" || q.Get("limit") != "9" {
 				t.Errorf("unexpected query: %v", q)
 			}
@@ -93,6 +101,12 @@ func TestScanAnomaliesMCP(t *testing.T) {
 			EnvironmentLabel: "env",
 			URL:              prom.URL,
 			DetectionFloors:  map[string]float64{"cpu": 2},
+			MetricSemantics: map[string]telemetry.MetricSemantic{
+				"cpu": {Type: telemetry.MetricTypeGauge, Unit: "percent", Layer: "cpu"},
+			},
+			EntityLinks: []telemetry.EntityLink{
+				{Metric: "placement_info", Labels: map[string]string{"node": "node"}},
+			},
 		},
 	}))
 	ws, err := sandbox.Open("scan-test", sandbox.Options{
@@ -115,12 +129,13 @@ func TestScanAnomaliesMCP(t *testing.T) {
 	}
 	defer session.Close()
 	incident := New(session, Options{IncidentService: "api"}).Server().ListTools()
-	for _, tool := range []string{"discover_telemetry", "scan_anomalies", "inspect_service", "compare_windows", "analyze_propagation"} {
+	for _, tool := range []string{"discover_telemetry", "describe_metrics", "resolve_entities", "scan_anomalies", "inspect_service", "compare_windows", "analyze_propagation"} {
 		if _, exists := incident[tool]; exists {
 			t.Fatalf("incident exposes unrestricted tool %s", tool)
 		}
 	}
-	cli, err := client.NewInProcessClient(New(session, Options{}).Server())
+	bridge := New(session, Options{})
+	cli, err := client.NewInProcessClient(bridge.Server())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +166,17 @@ func TestScanAnomaliesMCP(t *testing.T) {
 	catalog := call("discover_telemetry", map[string]any{})
 	if catalog.Status != evidence.StatusSuccess || !strings.Contains(evidence.Marshal(catalog), `"prom"`) {
 		t.Fatalf("expected delegated source discovery for authorized oncall: %s", evidence.Marshal(catalog))
+	}
+	scope := maps.Clone(args)
+	scope["environment"] = "test"
+	scope["service"] = "api"
+	defs := call("describe_metrics", map[string]any{"query": scope, "metrics": []string{"cpu"}})
+	if _, usable := defs.UsableEvidence(); defs.Status != evidence.StatusSuccess || !strings.Contains(evidence.Marshal(defs), `"unit":"percent"`) || usable {
+		t.Fatalf("unexpected definitions: %s", evidence.Marshal(defs))
+	}
+	links := call("resolve_entities", map[string]any{"query": scope})
+	if _, usable := links.UsableEvidence(); links.Status != evidence.StatusSuccess || !strings.Contains(evidence.Marshal(links), `"labels":{"node":"n1"}`) || usable {
+		t.Fatalf("unexpected mapping: %s", evidence.Marshal(links))
 	}
 	live := call("scan_anomalies", args)
 	if live.Evidence == nil || live.Evidence.Provenance.SourceKind != evidence.SourceRuntimeMetric ||
@@ -199,5 +225,60 @@ func TestScanAnomaliesMCP(t *testing.T) {
 		if out.Failure == nil || out.Evidence != nil {
 			t.Errorf("%s should produce a gap: %+v", key, out)
 		}
+	}
+	delete(args, "persistence")
+	delete(args, "materialize")
+	args["end"] = start.Add(195 * time.Second).Format(time.RFC3339)
+	scan := call("scan_anomalies", args)
+	args["service"] = "api"
+	args["environment"] = "test"
+	sample := call("inspect_service", args)
+	if scan.Evidence == nil || sample.Evidence == nil {
+		t.Fatalf("missing replay evidence: %v %v", scan, sample)
+	}
+	valid := env.ReplayAssessment{
+		Outcome: "hypothesis", Service: "api", Fault: "cpu",
+		ScanID: scan.Evidence.EvidenceID, SupportID: sample.Evidence.EvidenceID,
+	}
+	submit := func(a env.ReplayAssessment) bool {
+		t.Helper()
+		res, err := cli.CallTool(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{
+			Name: "submit_diagnosis", Arguments: map[string]any{"replay": a},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError {
+			t.Logf("rejection: %v", res.Content)
+			return false
+		}
+		var response submissionResult
+		raw, err := json.Marshal(res.StructuredContent)
+		if err != nil || json.Unmarshal(raw, &response) != nil {
+			t.Fatal("invalid response")
+		}
+		return response.Accepted && response.Replay != nil
+	}
+	for _, change := range []func(*env.ReplayAssessment){
+		func(a *env.ReplayAssessment) { a.ScanID = live.Evidence.EvidenceID },
+		func(a *env.ReplayAssessment) { a.ScanID = offline.Evidence.EvidenceID },
+		func(a *env.ReplayAssessment) { a.SupportID = "ev_invented" },
+		func(a *env.ReplayAssessment) { a.SupportID = follow.Evidence.EvidenceID },
+		func(a *env.ReplayAssessment) { a.Service = "secret" },
+		func(a *env.ReplayAssessment) { a.Fault = "invented" },
+	} {
+		bad := valid
+		change(&bad)
+		if submit(bad) {
+			t.Fatalf("accepted invalid replay: %+v", bad)
+		}
+	}
+	if submit(env.ReplayAssessment{ScanID: valid.ScanID, Outcome: "not_detected"}) || !submit(valid) {
+		t.Fatal("incorrect replay decision")
+	}
+	got, ok := bridge.Result()
+	if !ok || got.Replay == nil || !got.Replay.Incomplete || len(got.Replay.FailedQueries) != 4 ||
+		got.Verification.Accepted || !strings.Contains(got.Answer, "Cause unverified") {
+		t.Fatalf("unexpected replay result: %+v", got)
 	}
 }

@@ -48,6 +48,7 @@ type Observation struct {
 
 type Result struct {
 	Answer       string
+	Replay       *env.ReplayReport
 	Verification verifier.VerificationResult
 	Observations []Observation
 }
@@ -142,6 +143,16 @@ type metricDiscoverArgs struct {
 	Materialize bool `json:"materialize,omitempty"`
 }
 
+type describeMetricsArgs struct {
+	telemetry.DescribeMetricsRequest
+	Materialize bool `json:"materialize,omitempty"`
+}
+
+type entityArgs struct {
+	telemetry.EntityRequest
+	Materialize bool `json:"materialize,omitempty"`
+}
+
 type scanArgs struct {
 	env.ScanRequest
 	Materialize bool `json:"materialize,omitempty"`
@@ -197,13 +208,15 @@ type preflightResult struct {
 }
 
 type submissionArgs struct {
-	ClaimSet evidence.ClaimSet `json:"claim_set"`
-	Draft    string            `json:"draft"`
+	ClaimSet evidence.ClaimSet     `json:"claim_set,omitempty"`
+	Draft    string                `json:"draft,omitempty"`
+	Replay   *env.ReplayAssessment `json:"replay,omitempty"`
 }
 
 type submissionResult struct {
 	verifier.VerificationResult
-	Answer string `json:"answer,omitempty"`
+	Replay *env.ReplayReport `json:"replay,omitempty"`
+	Answer string            `json:"answer,omitempty"`
 }
 
 func registerTool[A, R any](b *Bridge, name string, description string, fn func(A) (R, error)) {
@@ -225,12 +238,22 @@ func (b *Bridge) register() {
 		registerTool(b, "query_database", "Query fixed read-only database observations. Materialize optionally stores the full bounded payload.", b.queryDatabase)
 	}
 	if b.options.IncidentService == "" {
-		registerTool(b, "inspect_service", "Summarize authorized service metrics for source, environment, service and RFC3339 start/end. Optionally narrow metrics, supply a replay case_id or materialize results. Use compare_windows for logs or traces.", func(args inspectArgs) (evidence.Envelope, error) {
+		registerTool(b, "describe_metrics", "Check type, unit, layer, provenance and calculation for 1-8 exact names in metrics. Give query with source, environment, service, RFC3339 start/end and any filters. Omit query.metric. Definitions alone cannot establish runtime behavior.", func(args describeMetricsArgs) (evidence.Envelope, error) {
+			return b.observe("describe_metrics", func() (evidence.Envelope, error) {
+				return b.session.DescribeMetrics(args.DescribeMetricsRequest, observationOptions(args.Materialize)...)
+			})
+		})
+		registerTool(b, "resolve_entities", "Follow one configured Prometheus mapping hop. Give query with source, environment, service, RFC3339 start/end and filters, without metric. Preserve next_query labels and instance on subsequent reads. Missing, partial or ambiguous results cannot establish unique placement.", func(args entityArgs) (evidence.Envelope, error) {
+			return b.observe("resolve_entities", func() (evidence.Envelope, error) {
+				return b.session.ResolveEntities(args.EntityRequest, observationOptions(args.Materialize)...)
+			})
+		})
+		registerTool(b, "inspect_service", "Summarize authorized service metrics for source, environment, service and RFC3339 start/end. Optional metrics, Prometheus instance and labels, or replay case_id. Use compare_windows for logs or traces.", func(args inspectArgs) (evidence.Envelope, error) {
 			return b.observe("inspect_service", func() (evidence.Envelope, error) {
 				return b.session.InspectService(args.WindowRequest, observationOptions(args.Materialize)...)
 			})
 		})
-		registerTool(b, "compare_windows", "Compare service metrics in a baseline_start/baseline_end window and a later start/end window. Use RFC3339. Optional log_source and trace_source add sampled evidence. Check gaps before interpreting differences.", func(args windowArgs) (evidence.Envelope, error) {
+		registerTool(b, "compare_windows", "Compare service metrics in a baseline_start/baseline_end window and a later start/end window. Use RFC3339. Prometheus instance and labels filter both windows and cannot combine with log_source or trace_source. Check gaps before interpreting differences.", func(args windowArgs) (evidence.Envelope, error) {
 			return b.observe("compare_windows", func() (evidence.Envelope, error) {
 				return b.session.CompareWindows(args.WindowRequest, observationOptions(args.Materialize)...)
 			})
@@ -274,12 +297,12 @@ func (b *Bridge) register() {
 			})
 		})
 	}
-	registerTool(b, "discover_metrics", "Discover Prometheus or Replay metric names, label names, or label values within an authorized scope.", func(args metricDiscoverArgs) (evidence.Envelope, error) {
+	registerTool(b, "discover_metrics", "Discover scoped metric names (mode names), label keys (labels) or values (values with label). Keep entity filters in query.labels.", func(args metricDiscoverArgs) (evidence.Envelope, error) {
 		return b.observe("discover_metrics", func() (evidence.Envelope, error) {
 			return b.session.DiscoverMetrics(args.MetricDiscoverRequest, observationOptions(args.Materialize)...)
 		})
 	})
-	registerTool(b, "query_metrics", "Query scoped time-series metrics with optional baseline window comparison.", func(args telemetryQueryArgs) (evidence.Envelope, error) {
+	registerTool(b, "query_metrics", "Query scoped time-series metrics with optional baseline. Prometheus requires explicit step_seconds, for example 15. Keep points times series limit within 2000. Prefer compare_windows for compact rate comparisons.", func(args telemetryQueryArgs) (evidence.Envelope, error) {
 		return b.observe("query_metrics", func() (evidence.Envelope, error) {
 			return b.session.QueryMetrics(args.Query, observationOptions(args.Materialize)...)
 		})
@@ -325,7 +348,7 @@ func (b *Bridge) register() {
 		}
 		return result, nil
 	})
-	registerTool(b, "submit_diagnosis", "Submit schema_version 1 claim_set and a draft. Only accepted coverage reports are rendered as the final diagnosis.", b.submit)
+	registerTool(b, "submit_diagnosis", "Live: schema_version 1 claim_set and draft. Offline: send replay only. Use the first default scan evidence ID as scan_id. For hypothesis include service, fault and one support_id from inspect_service, compare_windows or a related analyze_propagation edge. For not_detected or insufficient omit all three.", b.submit)
 }
 
 func (b *Bridge) readArtifact(args artifactArgs) (artifactResult, error) {
@@ -415,6 +438,21 @@ func (b *Bridge) submit(args submissionArgs) (submissionResult, error) {
 	if b.result != nil {
 		return submissionResult{}, fmt.Errorf("diagnosis has already been submitted")
 	}
+	if args.Replay != nil {
+		if b.options.IncidentService != "" || args.Draft != "" || args.ClaimSet.SchemaVersion != 0 || len(args.ClaimSet.Claims) != 0 {
+			return submissionResult{}, fmt.Errorf("replay cannot be mixed with live submissions or incidents")
+		}
+		report, err := b.session.VerifyReplay(*args.Replay)
+		if err != nil {
+			return submissionResult{}, err
+		}
+		answer := renderReplay(report, strings.ContainsFunc(b.options.Question, func(r rune) bool { return unicode.Is(unicode.Han, r) }))
+		b.result = &Result{Answer: answer, Replay: &report, Observations: b.observations}
+		return submissionResult{
+			VerificationResult: verifier.VerificationResult{Accepted: true},
+			Replay:             &report, Answer: answer,
+		}, nil
+	}
 	if strings.TrimSpace(args.Draft) == "" || len(args.Draft) > 32<<10 {
 		return submissionResult{}, fmt.Errorf("draft must contain between 1 and 32768 bytes")
 	}
@@ -445,6 +483,33 @@ func (b *Bridge) submit(args submissionArgs) (submissionResult, error) {
 		b.result = &Result{Answer: answer, Verification: checked, Observations: b.observations}
 	}
 	return response, nil
+}
+
+func renderReplay(r env.ReplayReport, zh bool) string {
+	message := "Replay only. Evidence is insufficient to diagnose the window."
+	if zh {
+		message = "仅限历史回放。当前证据不足，无法判断。"
+	}
+	switch r.Outcome {
+	case "not_detected":
+		message = "Replay only. No sustained increase detected in the scanned series. This does not establish health."
+		if zh {
+			message = "仅限历史回放。已扫描序列未检出持续上升，不能据此确认系统健康。"
+		}
+	case "hypothesis":
+		message = fmt.Sprintf("Replay hypothesis for %s: %s. Cause unverified.", r.Service, r.Fault)
+		if zh {
+			message = fmt.Sprintf("历史回放中疑似异常服务为 %s，故障类型假设为 %s，根因未证实。", r.Service, r.Fault)
+		}
+	}
+	if r.Incomplete {
+		if zh {
+			message += " 证据覆盖不完整。"
+		} else {
+			message += " Coverage is incomplete."
+		}
+	}
+	return strings.TrimSpace(strings.Join([]string{message, r.Scope.StartTime, "–", r.Scope.EndTime, r.ScanID, r.SupportID, strings.Join(r.FailedQueries, ", ")}, " "))
 }
 
 func observationOptions(materialize bool) []env.ObservationOption {

@@ -199,6 +199,12 @@ func TestCompareWindowsRejectsInvalidScopeBeforeBatch(t *testing.T) {
 	req.TraceSource = "online"
 	assertRejected()
 	req.TraceSource = ""
+	req.Labels = map[string]string{"node": "a"}
+	assertRejected()
+	req.Labels = nil
+	req.Instance = "a:9100"
+	assertRejected()
+	req.Instance = ""
 	req.Metrics = make([]string, inspectionLimit+1)
 	assertRejected()
 }
@@ -233,34 +239,68 @@ func TestInspectPrometheusPointBudget(t *testing.T) {
 func TestPrometheusPacketDropRates(t *testing.T) {
 	s, req := inspectionSession(t)
 	req.CaseID, req.Source = "", "metrics"
-	req.Metrics = []string{"packet_drops_total"}
+	req.Labels = map[string]string{"node": "a", "device": "eth0"}
+	req.Instance = "a:9100"
 	req.BaselineStart, req.BaselineEnd = "2026-01-01T00:00:00Z", "2026-01-01T00:00:19Z"
 	req.End = "2026-01-01T00:02:19Z"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const selector = `{device="eth0",env="eval",instance="a:9100",node="a",service="web"}`
+		if r.URL.Path == "/api/v1/label/__name__/values" {
+			if got := r.URL.Query().Get("match[]"); got != selector {
+				t.Errorf("discovery selector: %s", got)
+			}
+			_, _ = w.Write([]byte(`{"status":"success","data":["packet_drops_total"]}`))
+			return
+		}
+		if got := r.URL.Query().Get("query"); got != "packet_drops_total"+selector {
+			t.Errorf("range query: %s", got)
+		}
 		values := `[[1767225600,"0"],[1767225615,"15"]]`
 		if r.URL.Query().Get("start") == req.Start {
 			values = `[[1767225720,"75"],[1767225735,"120"]]`
 		}
-		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"packet_drops_total"},"values":` + values + `}]}}`))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"packet_drops_total","node":"a","device":"eth0","instance":"a:9100"},"values":` + values + `}]}}`))
 	}))
 	defer server.Close()
 	s.backends.Telemetry = providers.NewDefaultService(telemetry.WithSources(map[string]telemetry.SourceConfig{
 		"metrics": {
 			Kind: telemetry.KindPrometheus, URL: server.URL,
 			Tenant: "tenant", Environment: "eval", ServiceLabel: "service", EnvironmentLabel: "env",
+			InstanceLabel: "instance",
+			Services:      map[string]authz.Permission{"web": authz.PermMetricsRead},
+		},
+		"traces": {
+			Kind: telemetry.KindTempo, URL: server.URL,
+			Tenant: "tenant", Environment: "eval",
 			Services: map[string]authz.Permission{"web": authz.PermMetricsRead},
 		},
 	}))
+	for _, key := range []string{"service", "env", "instance"} {
+		bad := req
+		bad.Labels = map[string]string{key: "other"}
+		if result, err := s.InspectService(bad, DelegateRead); err != nil || result.Status == evidence.StatusSuccess {
+			t.Fatalf("accepted conflicting %s: %+v %v", key, result, err)
+		}
+	}
+	mixed := req
+	mixed.TraceSource = "traces"
+	if result, err := s.CompareWindows(mixed, DelegateRead); err != nil || result.Status == evidence.StatusSuccess {
+		t.Fatalf("accepted mixed filters: %+v %v", result, err)
+	}
 	result, err := s.CompareWindows(req, DelegateRead)
 	if err != nil || result.Status != evidence.StatusSuccess || result.DataStatus == evidence.DataPartial {
 		t.Fatalf("counter comparison: %+v %v", result, err)
 	}
 	data, err := json.Marshal(result.Data)
 	var report struct {
+		Request WindowRequest      `json:"request"`
 		Signals []windowComparison `json:"signals"`
 	}
 	if err != nil || json.Unmarshal(data, &report) != nil || len(report.Signals) != 1 {
 		t.Fatalf("invalid report: %s %v", data, err)
+	}
+	if report.Request.Instance != req.Instance || report.Request.Labels["node"] != "a" || report.Request.Labels["device"] != "eth0" {
+		t.Fatalf("missing filter provenance: %s", data)
 	}
 	row := report.Signals[0]
 	if row.Current.ObservedRatePerSecond == nil || *row.Current.ObservedRatePerSecond != 3 ||

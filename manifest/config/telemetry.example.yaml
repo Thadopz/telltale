@@ -14,6 +14,33 @@ tools:
         environment_label: environment
         services:
           inventory: tool:metrics.read
+        metric_semantics:
+          inventory_queue_depth:
+            type: gauge
+            unit: items
+            layer: application
+            description: 等待处理的库存任务数
+        # 需要预先采集带 service、environment、pod 和 node 标签的正值映射序列。
+        entity_links:
+          - metric: app_placement_info
+            labels: {pod: pod, node: node}
+            target_source: nodes_prod
+            target_service: hosts
+            target_labels: {host: node}
+      nodes_prod:
+        kind: prometheus
+        url: http://127.0.0.1:9090
+        tenant: your-application-tenant
+        environment: production
+        service_label: service
+        instance_label: instance
+        environment_label: environment
+        services:
+          hosts: tool:metrics.read
+        entity_links:
+          - metric: host_device_info
+            labels: {node: host, device: device}
+            target_labels: {host: node, device: device}
       logs_prod:
         kind: loki
         url: http://127.0.0.1:3100

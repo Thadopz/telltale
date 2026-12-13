@@ -94,6 +94,24 @@ func TestPrometheusProviderContract(t *testing.T) {
 		t.Fatalf("expected truncated counter with 1 reset, got quality=%+v err=%v", partial.Quality, err)
 	}
 
+	src.MetricSemantics = map[string]telemetry.MetricSemantic{
+		"http_requests_total": {
+			Type: telemetry.MetricTypeGauge,
+			Unit: "inflight",
+		},
+	}
+	configured, err := p.QueryMetrics(context.Background(), src, telemetry.Query{
+		Environment: "prod",
+		Service:     "svc",
+		Metric:      "http_requests_total",
+		StepSeconds: 60,
+		Limit:       5,
+	}, win)
+	if err != nil || configured.Quality.ResetCount != 0 ||
+		configured.Quality.MetricType != telemetry.MetricTypeGauge || configured.Quality.Unit != "inflight" {
+		t.Fatalf("unexpected configured semantics: %+v err=%v", configured.Quality, err)
+	}
+
 	// Empty result.
 	empty, err := p.QueryMetrics(context.Background(), src, telemetry.Query{
 		Source: "prom", Environment: "prod", Service: "svc", Metric: "empty_metric", StepSeconds: 60, Limit: 5,

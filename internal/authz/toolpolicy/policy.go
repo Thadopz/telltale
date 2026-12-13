@@ -30,6 +30,16 @@ type Metadata struct {
 }
 
 var metadataByName = map[string]Metadata{
+	"describe_metrics": {
+		Name: "describe_metrics", AgentVisible: true, Risk: RiskReadOnly,
+		Permission:         authz.PermMetricsRead,
+		AllowedAgentScopes: []authz.AgentScope{authz.AgentScopeObservability},
+	},
+	"resolve_entities": {
+		Name: "resolve_entities", AgentVisible: true, Risk: RiskReadOnly,
+		Permission:         authz.PermMetricsRead,
+		AllowedAgentScopes: []authz.AgentScope{authz.AgentScopeObservability},
+	},
 	"inspect_service": {
 		Name: "inspect_service", AgentVisible: true, Risk: RiskReadOnly,
 		Permission:         authz.PermMetricsRead,

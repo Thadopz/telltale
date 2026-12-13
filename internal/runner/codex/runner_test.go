@@ -20,11 +20,25 @@ import (
 	"github.com/Thadopz/telltale/internal/env/codeintel"
 	"github.com/Thadopz/telltale/internal/env/evidence"
 	"github.com/Thadopz/telltale/internal/env/sandbox"
+	"github.com/Thadopz/telltale/internal/envbridge"
 	"github.com/Thadopz/telltale/internal/runner"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
 )
+
+func TestReplayDoesNotCreateLiveFacts(t *testing.T) {
+	got := convertResult(envbridge.Result{
+		Answer: "Replay hypothesis",
+		Replay: &env.ReplayReport{ReplayAssessment: env.ReplayAssessment{
+			Outcome: "hypothesis", Service: "api", Fault: "cpu", ScanID: "scan", SupportID: "inspect",
+		}},
+	})
+	if len(got.Hypotheses) != 1 || got.Hypotheses[0].Service != "api" ||
+		len(got.ClaimSet.Claims) != 0 || len(got.CoverageReports) != 0 || len(got.RetainedHypotheses) != 0 {
+		t.Fatalf("unexpected replay projection: %+v", got)
+	}
+}
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "-c" {

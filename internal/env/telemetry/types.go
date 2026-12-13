@@ -39,6 +39,8 @@ const (
 // SourceConfig defines one explicit telemetry security boundary.
 // Backend tenant headers and credentials come only from server configuration.
 type SourceConfig struct {
+	MetricSemantics map[string]MetricSemantic `json:"metric_semantics,omitempty"`
+	EntityLinks     []EntityLink              `json:"entity_links,omitempty"`
 	// 由数据源管理员按指标单位校准，不能由调查请求覆盖。
 	DetectionFloors  map[string]float64          `json:"detection_floors,omitempty"`
 	Kind             SourceKind                  `json:"kind"`
@@ -121,7 +123,7 @@ type Catalog struct {
 
 type MetricDiscoverRequest struct {
 	Query Query  `json:"query"`
-	Mode  string `json:"mode"`
+	Mode  string `json:"mode" jsonschema:"enum=names,enum=labels,enum=values"`
 	Label string `json:"label,omitempty"`
 }
 

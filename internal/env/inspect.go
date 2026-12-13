@@ -17,17 +17,19 @@ import (
 const inspectionLimit = 16
 
 type WindowRequest struct {
-	Source        string   `json:"source"`
-	Environment   string   `json:"environment"`
-	Service       string   `json:"service"`
-	CaseID        string   `json:"case_id,omitempty"`
-	Start         string   `json:"start"`
-	End           string   `json:"end"`
-	BaselineStart string   `json:"baseline_start,omitempty"`
-	BaselineEnd   string   `json:"baseline_end,omitempty"`
-	Metrics       []string `json:"metrics,omitempty"`
-	LogSource     string   `json:"log_source,omitempty"`
-	TraceSource   string   `json:"trace_source,omitempty"`
+	Source        string            `json:"source"`
+	Environment   string            `json:"environment"`
+	Service       string            `json:"service"`
+	Instance      string            `json:"instance,omitempty"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	CaseID        string            `json:"case_id,omitempty"`
+	Start         string            `json:"start"`
+	End           string            `json:"end"`
+	BaselineStart string            `json:"baseline_start,omitempty"`
+	BaselineEnd   string            `json:"baseline_end,omitempty"`
+	Metrics       []string          `json:"metrics,omitempty"`
+	LogSource     string            `json:"log_source,omitempty"`
+	TraceSource   string            `json:"trace_source,omitempty"`
 }
 
 func (s *Session) InspectService(req WindowRequest, options ...ObservationOption) (evidence.Envelope, error) {
@@ -215,11 +217,34 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 		if source == "" && kind != telemetry.KindPrometheus {
 			continue
 		}
-		if _, err := telemetry.ResolveSource(ctx, sources, source, req.Service, req.Environment, "", kind); err != nil {
+		instance := ""
+		if kind == telemetry.KindPrometheus {
+			instance = req.Instance
+		}
+		if _, err := telemetry.ResolveSource(ctx, sources, source, req.Service, req.Environment, instance, kind); err != nil {
 			return evidence.NewFailure(evidence.StatusPermissionDenied, "READ_DENIED", err.Error(), "Telemetry scope denied."), nil
 		}
 	}
 	replay := sources[req.Source].Kind == telemetry.KindReplay
+	if req.Instance != "" || len(req.Labels) > 0 {
+		if replay {
+			return evidence.Envelope{}, fmt.Errorf("replay does not support metric label filters")
+		}
+		if req.LogSource != "" || req.TraceSource != "" {
+			return evidence.Envelope{}, fmt.Errorf("query logs and traces separately from filtered metrics")
+		}
+		labels, err := telemetry.NormalizeLabelMap(req.Labels, telemetry.MaxLabelsPerQuery)
+		if err != nil {
+			return evidence.Envelope{}, err
+		}
+		if len(labels) != len(req.Labels) || labels["__name__"] != "" {
+			return evidence.Envelope{}, fmt.Errorf("use distinct label names and specify metric names in metrics")
+		}
+		req.Labels = labels
+		if _, err := telemetry.BuildSelector(sources[req.Source], req.Service, req.Environment, req.Instance, req.Labels); err != nil {
+			return evidence.Envelope{}, err
+		}
+	}
 	if replay != (strings.TrimSpace(req.CaseID) != "") {
 		return evidence.Envelope{}, fmt.Errorf("case_id is required only for replay")
 	}
@@ -230,6 +255,7 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 	}
 	q := telemetry.Query{
 		Source: req.Source, Service: req.Service, Environment: req.Environment,
+		Instance: req.Instance, Labels: req.Labels,
 		CaseID: req.CaseID, Start: req.Start, End: req.End, Limit: inspectionLimit,
 	}
 	names := req.Metrics
@@ -323,6 +349,16 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 			Fields: map[string]string{"source": req.Source, "environment": req.Environment, "case_id": req.CaseID},
 		},
 		Fields: fields,
+	}
+	if req.BaselineStart != "" {
+		observation.Scope.Fields["baseline_start"] = req.BaselineStart
+		observation.Scope.Fields["baseline_end"] = req.BaselineEnd
+	}
+	for _, row := range rows {
+		if row.Current.Mean != nil || row.Current.ObservedRatePerSecond != nil {
+			observation.Scope.Fields["sampled"] = "true"
+			break
+		}
 	}
 	envelope := evidence.NewDataWithResultMetadata(
 		fields,

@@ -277,6 +277,48 @@ func (s *Session) DiscoverMetrics(req telemetry.MetricDiscoverRequest, options .
 	}, options)
 }
 
+// Discovery guides follow-up reads. It cannot support a runtime claim on its own.
+func discoveryEnvelope(data any, summary string, status telemetry.QueryStatus, meta evidence.ResultMetadata) evidence.Envelope {
+	out := evidence.NewDataWithResultMetadata(data, summary, nil, meta)
+	switch status {
+	case telemetry.StatusPartial:
+		out.DataStatus = evidence.DataPartial
+	case telemetry.StatusEmpty:
+		out.DataStatus = evidence.DataEmpty
+	case telemetry.StatusUnavailable:
+		out.DataStatus = evidence.DataUnknown
+	}
+	return out
+}
+
+func (s *Session) DescribeMetrics(req telemetry.DescribeMetricsRequest, options ...ObservationOption) (evidence.Envelope, error) {
+	return s.observe("describe_metrics", func(ctx context.Context) (evidence.Envelope, error) {
+		result, err := s.backends.Telemetry.DescribeMetrics(ctx, req)
+		if err != nil {
+			return evidence.Envelope{}, err
+		}
+		return discoveryEnvelope(result, "Scoped metric definitions.", result.Status, evidence.ResultMetadata{
+			ReturnedRows:     len(result.Records),
+			Truncated:        result.Quality.Truncated,
+			TruncationReason: result.Quality.TruncationReason,
+		}), nil
+	}, options)
+}
+
+func (s *Session) ResolveEntities(req telemetry.EntityRequest, options ...ObservationOption) (evidence.Envelope, error) {
+	return s.observe("resolve_entities", func(ctx context.Context) (evidence.Envelope, error) {
+		result, err := s.backends.Telemetry.ResolveEntities(ctx, req)
+		if err != nil {
+			return evidence.Envelope{}, err
+		}
+		meta := evidence.ResultMetadata{ReturnedRows: len(result.Records), Truncated: result.Truncated}
+		if result.Truncated {
+			meta.TruncationReason = "mapping result limit"
+		}
+		return discoveryEnvelope(result, "Observed mapping candidates for follow-up.", result.Status, meta), nil
+	}, options)
+}
+
 func (s *Session) QueryMetrics(query telemetry.Query, options ...ObservationOption) (evidence.Envelope, error) {
 	return s.observe("query_metrics", func(ctx context.Context) (evidence.Envelope, error) {
 		dataset, err := s.backends.Telemetry.QueryMetrics(ctx, query)

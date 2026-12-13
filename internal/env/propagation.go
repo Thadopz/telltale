@@ -208,6 +208,18 @@ func propagationEnvelope(req PropagationRequest, before, after telemetry.Depende
 		if len(g.Edges) == 0 {
 			kind = evidence.ObservationMCPToolResult
 		}
+		var peers []string
+		for _, edge := range g.Edges {
+			if edge.CallCount <= 0 {
+				continue
+			}
+			switch req.Service {
+			case edge.Caller:
+				peers = append(peers, edge.Callee)
+			case edge.Callee:
+				peers = append(peers, edge.Caller)
+			}
+		}
 		observations = append(observations, evidence.Observation{
 			Kind:    kind,
 			Subject: evidence.SubjectRef{Service: req.Service},
@@ -223,6 +235,7 @@ func propagationEnvelope(req PropagationRequest, before, after telemetry.Depende
 			Fields: map[string]any{
 				"query_digest": g.Quality.QueryDigest,
 				"edge_count":   len(g.Edges),
+				"peers":        peers,
 				"status":       g.Status,
 			},
 		})

@@ -149,7 +149,8 @@ func (p *Provider) QueryMetrics(ctx context.Context, source telemetry.SourceConf
 
 	pointsTotal := 0
 	resetCount := 0
-	metricType := inferMetricType(q.Metric)
+	description := telemetry.ResolveMetricDescription(source, q.Metric)
+	metricType := description.Type
 	parsedSeries := make([]telemetry.MetricSeries, 0, len(rawSeries))
 	for _, raw := range rawSeries {
 		var matrix struct {
@@ -213,6 +214,7 @@ func (p *Provider) QueryMetrics(ctx context.Context, source telemetry.SourceConf
 			WindowStart:           window.Start,
 			WindowEnd:             window.End,
 			MetricType:            metricType,
+			Unit:                  description.Unit,
 			SampleIntervalSeconds: q.StepSeconds,
 		},
 		Metadata: map[string]any{
@@ -386,17 +388,4 @@ func retainAlertLabels(actual map[string]string, matched map[string]string) map[
 		return nil
 	}
 	return retained
-}
-
-func inferMetricType(metric string) telemetry.MetricType {
-	switch {
-	case strings.HasSuffix(metric, "_total") || strings.HasSuffix(metric, "_count"):
-		return telemetry.MetricTypeCounter
-	case strings.HasSuffix(metric, "_bucket") || strings.HasSuffix(metric, "_sum"):
-		return telemetry.MetricTypeHistogram
-	case metric != "":
-		return telemetry.MetricTypeGauge
-	default:
-		return telemetry.MetricTypeUnknown
-	}
 }
