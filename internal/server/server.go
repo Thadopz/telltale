@@ -8,9 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Thadopz/telltale/internal/controller/chat"
+	"github.com/Thadopz/telltale/api/chat"
+	"github.com/Thadopz/telltale/internal/appconfig"
+	"github.com/Thadopz/telltale/internal/consolidation"
+	"github.com/Thadopz/telltale/internal/diagnosis"
 	runtimepkg "github.com/Thadopz/telltale/internal/runtime"
-	"github.com/Thadopz/telltale/utility/middleware"
+	"github.com/Thadopz/telltale/internal/server/middleware"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 )
@@ -21,6 +24,14 @@ type Options struct {
 	Host string
 	Port int
 }
+
+type ControllerV1 struct {
+	diagnostic    diagnosis.DiagnosticService
+	fileDir       string
+	consolidation *consolidation.Engine
+}
+
+var _ chat.IChatV1 = (*ControllerV1)(nil)
 
 // Run starts the compatibility HTTP adapter on top of an initialized
 // runtime. The diagnostic service remains usable without this package.
@@ -46,11 +57,7 @@ func Run(ctx context.Context, runtime *runtimepkg.Runtime, options Options) erro
 	}
 
 	s := g.Server()
-	s.Group("/api", func(group *ghttp.RouterGroup) {
-		group.Middleware(middleware.CORSMiddleware)
-		group.Middleware(middleware.ResponseMiddleware)
-		group.Bind(chat.NewV1WithDiagnostic(runtime.Diagnostic))
-	})
+	bindRoutes(s, runtime.Diagnostic, appconfig.FileDirectory(ctx), runtime.Consolidation)
 	s.SetAddr(address)
 	workerContext, stopWorker := context.WithCancel(ctx)
 	defer stopWorker()
@@ -68,6 +75,18 @@ func Run(ctx context.Context, runtime *runtimepkg.Runtime, options Options) erro
 		}
 	}
 	return nil
+}
+
+func bindRoutes(s *ghttp.Server, service diagnosis.DiagnosticService, fileDir string, engine *consolidation.Engine) {
+	s.Group("/api", func(group *ghttp.RouterGroup) {
+		group.Middleware(middleware.CORSMiddleware)
+		group.Middleware(middleware.ResponseMiddleware)
+		group.Bind(&ControllerV1{
+			diagnostic:    service,
+			fileDir:       fileDir,
+			consolidation: engine,
+		})
+	})
 }
 
 func validateListenAddress(ctx context.Context, address string) error {

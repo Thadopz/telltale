@@ -16,8 +16,8 @@ import (
 	"github.com/Thadopz/telltale/internal/appconfig"
 	"github.com/Thadopz/telltale/internal/authz"
 	"github.com/Thadopz/telltale/internal/diagnosis"
+	"github.com/Thadopz/telltale/internal/storage"
 	"github.com/Thadopz/telltale/internal/watcher"
-	"github.com/Thadopz/telltale/utility/storage"
 )
 
 type incidentReader interface {

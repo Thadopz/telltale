@@ -32,6 +32,7 @@ evaluation:
   evidence_mode: "full"
 
 agent:
+  runner: "codex"
   diagnostic_hypotheses: true
   invoke_model_retries: 1
   failover:
@@ -354,6 +355,26 @@ permissions:
         - "tool:metrics.read"
         - "tool:logs.read"
         - "tool:sregym"
+
+runner:
+  codex:
+    command: "codex"
+    model: ""
+    timeout: "120s"
+
+sandbox:
+  root: "data/sandboxes"
+  retention: "remove_on_close"
+  max_artifact_bytes: 67108864
+  capture_tool_results: false
+
+consolidation:
+  mode: "shadow"            # off: 停用，shadow: 仅记录候选与审批，active: 审批后发布知识文档
+  interval: "6h"            # 两次实际运行之间的最小间隔
+  min_new_incidents: 3       # 未处理的已完成事故诊断门槛
+  max_batch_incidents: 20    # 每批最多读取的已完成事故诊断
+  default_ttl: "720h"        # 候选默认有效期
+  use_quick_model: false     # 启用且 quick_chat_model 配置完整时使用结构化提炼
 
 file_dir: "data/docs"
 

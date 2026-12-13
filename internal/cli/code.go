@@ -10,24 +10,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Thadopz/telltale/internal/ai/codeintel"
 	"github.com/Thadopz/telltale/internal/appconfig"
 	"github.com/Thadopz/telltale/internal/authz"
+	"github.com/Thadopz/telltale/internal/env/codeintel"
 )
 
 type codeCommandOutput struct {
 	Search codeintel.SearchResult `json:"search"`
 	Read   *codeintel.ReadResult  `json:"read,omitempty"`
-}
-
-// RunCode is shared by telltale code and the sre-code-search compatibility
-// binary. Handles are read only in the same process that created them.
-func RunCode(ctx context.Context, args []string) error {
-	configDir, commandArgs, err := splitConfigDir(args)
-	if err != nil {
-		return usageError(err)
-	}
-	return runCode(ctx, commandArgs, configDir, os.Stdout)
 }
 
 func runCode(ctx context.Context, args []string, configDir string, output io.Writer) error {

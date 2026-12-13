@@ -8,8 +8,8 @@ import (
 	"os"
 
 	"github.com/Thadopz/telltale/internal/authz"
+	"github.com/Thadopz/telltale/internal/memory"
 	runtimepkg "github.com/Thadopz/telltale/internal/runtime"
-	"github.com/Thadopz/telltale/utility/mem"
 )
 
 func runMemory(ctx context.Context, args []string, configDir string, output io.Writer) error {

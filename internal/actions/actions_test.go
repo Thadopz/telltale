@@ -1,8 +1,9 @@
 package actions
 
 import (
-	"github.com/Thadopz/telltale/internal/authz"
 	"context"
+	"github.com/Thadopz/telltale/internal/authz"
+	"github.com/Thadopz/telltale/internal/runner/eino/tools"
 	"strings"
 	"testing"
 	"time"
@@ -69,7 +70,7 @@ func TestExecuteRejectsUnconfirmedToken(t *testing.T) {
 	}
 	store.Unlock()
 
-	if _, err := Execute(ctx, token, "mysql_crud", args); err == nil || !strings.Contains(err.Error(), "not been confirmed") {
+	if _, err := Execute(ctx, token, "mysql_crud", args, tools.InvokeConfirmedTool); err == nil || !strings.Contains(err.Error(), "not been confirmed") {
 		t.Fatalf("expected unconfirmed token rejection, got %v", err)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Thadopz/telltale/utility/storage"
+	"github.com/Thadopz/telltale/internal/storage"
 	"github.com/gogf/gf/v2/frame/g"
 )
 

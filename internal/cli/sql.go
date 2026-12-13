@@ -11,22 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Thadopz/telltale/internal/ai/evidence"
-	"github.com/Thadopz/telltale/internal/ai/sqlobserve"
 	"github.com/Thadopz/telltale/internal/appconfig"
 	"github.com/Thadopz/telltale/internal/authz"
-	"github.com/Thadopz/telltale/utility/storage"
+	"github.com/Thadopz/telltale/internal/env/evidence"
+	"github.com/Thadopz/telltale/internal/env/sqlobserve"
+	"github.com/Thadopz/telltale/internal/storage"
 )
-
-// RunSQL is shared by telltale sql and the sre-sql-observe compatibility
-// binary. It never sends an internal HTTP request.
-func RunSQL(ctx context.Context, args []string) error {
-	configDir, commandArgs, err := splitConfigDir(args)
-	if err != nil {
-		return usageError(err)
-	}
-	return runSQL(ctx, commandArgs, configDir, os.Stdout)
-}
 
 func runSQL(ctx context.Context, args []string, configDir string, output io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {

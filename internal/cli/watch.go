@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
-	"github.com/Thadopz/telltale/internal/ai/sqlobserve"
+	"github.com/Thadopz/telltale/internal/consolidation"
+	"github.com/Thadopz/telltale/internal/env/evidence/redaction"
+	"github.com/Thadopz/telltale/internal/env/sqlobserve"
 	runtimepkg "github.com/Thadopz/telltale/internal/runtime"
 	"github.com/Thadopz/telltale/internal/watcher"
+	"github.com/gogf/gf/v2/frame/g"
 )
 
-// RunWatch is shared by telltale watch and watch_cmd. It reuses the local
-// runtime and never calls the optional HTTP adapter.
+// RunWatch runs telltale watch through the local runtime.
 func RunWatch(ctx context.Context, args []string) error {
 	configDir, commandArgs, err := splitConfigDir(args)
 	if err != nil {
@@ -55,7 +58,7 @@ func runWatch(ctx context.Context, args []string, configDir string, output io.Wr
 	defer func() { _ = runtimepkg.CloseWithTimeout(rt) }()
 
 	store := watcher.NewSQLiteStore()
-	runner := watcher.NewRunner(config, watcher.NewToolCollector(), store)
+	runner := watcher.NewRunner(config, watcher.NewTelemetryCollector(rt.Telemetry), store)
 	worker := watcher.NewDiagnosisWorker(config, store, rt.Diagnostic)
 	historySampler, err := sqlobserve.NewConfiguredHistorySampler(ctx)
 	if err != nil {
@@ -95,6 +98,7 @@ func runWatch(ctx context.Context, args []string, configDir string, output io.Wr
 				runErr = workerErr
 			}
 		}
+		runWatchConsolidation(ctx, rt.Consolidation)
 		if runErr != nil {
 			return runtimeError(runErr)
 		}
@@ -124,8 +128,14 @@ func runWatch(ctx context.Context, args []string, configDir string, output io.Wr
 			samplerDone <- historySampler.Run(watchContext)
 		}()
 	}
+	consolidationDone := make(chan struct{})
+	go func() {
+		defer close(consolidationDone)
+		pollWatchConsolidation(watchContext, rt.Consolidation, config.Interval())
+	}()
 	err = runner.Run(watchContext)
 	stopWatch()
+	<-consolidationDone
 	if memoryDone != nil {
 		memoryErr := <-memoryDone
 		if memoryErr != nil && !errors.Is(memoryErr, context.Canceled) && err == nil {
@@ -148,6 +158,31 @@ func runWatch(ctx context.Context, args []string, configDir string, output io.Wr
 		return runtimeError(err)
 	}
 	return nil
+}
+
+func pollWatchConsolidation(ctx context.Context, engine *consolidation.Engine, interval time.Duration) {
+	runWatchConsolidation(ctx, engine)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runWatchConsolidation(ctx, engine)
+		}
+	}
+}
+
+func runWatchConsolidation(ctx context.Context, engine *consolidation.Engine) {
+	run, err := engine.RunIfDue(ctx)
+	if err != nil && ctx.Err() == nil {
+		g.Log().Warningf(ctx, "watch consolidation failed run_id=%s: %s", run.RunID, redaction.Text(err.Error()))
+		return
+	}
+	if run.Status == consolidation.Succeeded {
+		g.Log().Infof(ctx, "watch consolidation completed run_id=%s incidents=%d candidates=%d", run.RunID, run.ScannedIncidents, run.CandidatesCreated)
+	}
 }
 
 func printWatchUsage(output io.Writer) {

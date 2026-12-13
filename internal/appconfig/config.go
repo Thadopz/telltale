@@ -66,6 +66,17 @@ func ConfigureAt(ctx context.Context, root string) {
 	}
 }
 
+// FileDirectory returns the document directory shared by uploads and indexing.
+func FileDirectory(ctx context.Context) string {
+	if value, err := g.Cfg().Get(ctx, "file_dir"); err == nil && value != nil {
+		configured := strings.TrimSpace(value.String())
+		if configured != "" && !strings.Contains(configured, "YOUR_") {
+			return configured
+		}
+	}
+	return "data/docs"
+}
+
 // ValidateRuntimeSecurity prevents a standalone production process from
 // silently running with fail-open authorization. Tests and evals may disable
 // permissions explicitly because they inject their own fake authorization

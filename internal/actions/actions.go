@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Thadopz/telltale/internal/ai/evidence"
-	"github.com/Thadopz/telltale/internal/ai/tools"
 	"github.com/Thadopz/telltale/internal/authz"
+	"github.com/Thadopz/telltale/internal/authz/toolpolicy"
+	"github.com/Thadopz/telltale/internal/env/evidence"
 	"github.com/gogf/gf/v2/frame/g"
 )
 
@@ -123,13 +123,15 @@ func Configure(ctx context.Context) error {
 	}
 }
 
+type InvokeConfirmedTool func(context.Context, string, string, string) (string, error)
+
 func Prepare(ctx context.Context, toolName string, argumentsJSON string) (PreparedAction, error) {
 	toolName, argumentsJSON, err := cleanToolRequest(toolName, argumentsJSON)
 	if err != nil {
 		return PreparedAction{}, fmt.Errorf("tool_name and arguments_json are required")
 	}
 
-	call, decision := tools.DescribeToolCall(ctx, toolName, argumentsJSON)
+	call, decision := toolpolicy.Describe(ctx, toolName, argumentsJSON)
 	if err := validateHighRiskToolCall(toolName, call, decision); err != nil {
 		return PreparedAction{}, err
 	}
@@ -217,7 +219,7 @@ func Confirm(ctx context.Context, token string, argumentsHash string) (Confirmed
 	}, nil
 }
 
-func Execute(ctx context.Context, token string, toolName string, argumentsJSON string) (ExecuteResult, error) {
+func Execute(ctx context.Context, token string, toolName string, argumentsJSON string, invoke InvokeConfirmedTool) (ExecuteResult, error) {
 	token = strings.TrimSpace(token)
 	toolName, argumentsJSON, err := cleanToolRequest(toolName, argumentsJSON)
 	if token == "" || err != nil {
@@ -260,7 +262,7 @@ func Execute(ctx context.Context, token string, toolName string, argumentsJSON s
 			return ExecuteResult{}, err
 		}
 	}
-	out, err := tools.InvokeConfirmedTool(ctx, toolName, argumentsJSON, token)
+	out, err := invoke(ctx, toolName, argumentsJSON, token)
 	if err != nil {
 		operation.Status = OperationFailed
 		operation.ResultSummary = err.Error()

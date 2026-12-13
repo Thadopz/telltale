@@ -50,10 +50,12 @@ func printUsage(output io.Writer) {
 	fmt.Fprintln(output, "Commands:")
 	fmt.Fprintln(output, "  diagnose <question>       run one read-only backend diagnosis")
 	fmt.Fprintln(output, "  serve                     start the optional HTTP adapter")
+	fmt.Fprintln(output, "  env-mcp                   expose a read-only environment over MCP stdio")
 	fmt.Fprintln(output, "  sql <query>               inspect bounded SQL observations")
 	fmt.Fprintln(output, "  code search               search the controlled code snapshot")
 	fmt.Fprintln(output, "  watch [--once]            run anomaly watcher")
 	fmt.Fprintln(output, "  incident list|show        inspect watcher incidents and diagnoses")
+	fmt.Fprintln(output, "  consolidate               run consolidation and review candidates")
 	fmt.Fprintln(output, "  knowledge index|recall|annotate    manage local knowledge")
 	fmt.Fprintln(output, "  memory flush             flush a conversation memory buffer")
 	fmt.Fprintln(output, "Global option: --config-dir PATH")
@@ -76,6 +78,8 @@ func Run(ctx context.Context, args []string) error {
 		return runDiagnose(ctx, commandArgs[1:], configDir, os.Stdout)
 	case "serve":
 		return runServe(ctx, commandArgs[1:], configDir)
+	case "env-mcp":
+		return runEnvMCP(ctx, commandArgs[1:], configDir)
 	case "sql":
 		return runSQL(ctx, commandArgs[1:], configDir, os.Stdout)
 	case "code":
@@ -84,6 +88,8 @@ func Run(ctx context.Context, args []string) error {
 		return runWatch(ctx, commandArgs[1:], configDir, os.Stdout)
 	case "incident":
 		return runIncident(ctx, commandArgs[1:], configDir, os.Stdout)
+	case "consolidate":
+		return runConsolidate(ctx, commandArgs[1:], configDir, os.Stdout)
 	case "knowledge":
 		return runKnowledge(ctx, commandArgs[1:], configDir, os.Stdout)
 	case "memory":

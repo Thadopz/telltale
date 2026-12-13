@@ -77,6 +77,20 @@ func TestToolConfirmationMatchesToolAndArguments(t *testing.T) {
 	}
 }
 
+func TestWriteRequiresConfirmationEvenWithoutMetadataFlag(t *testing.T) {
+	ctx := WithPrincipal(context.Background(), Principal{UserID: "admin", Roles: []string{"admin"}})
+	decision := NewAuthorizer().Authorize(ctx, ToolCall{
+		Name:               "mysql_crud",
+		Permission:         PermMySQLWrite,
+		Risk:               RiskWrite,
+		OperationID:        "op_without_confirmation",
+		ServerWriteEnabled: true,
+	})
+	if decision.Allowed || decision.Reason != "write operation requires confirmation" {
+		t.Fatalf("unexpected authorization decision: %+v", decision)
+	}
+}
+
 func TestAuthorizerAllowsConfirmedAdminWriteWhenServerPolicyEnabled(t *testing.T) {
 	ctx := WithPrincipal(context.Background(), Principal{UserID: "admin", Roles: []string{"admin"}})
 	decision := NewAuthorizer().Authorize(ctx, ToolCall{

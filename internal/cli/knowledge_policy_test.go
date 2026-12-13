@@ -8,19 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Thadopz/telltale/internal/ai/documentpolicy"
-	"github.com/Thadopz/telltale/internal/ai/vectorstore"
-	"github.com/Thadopz/telltale/utility/storage"
-	"github.com/gogf/gf/v2/frame/g"
+	"github.com/Thadopz/telltale/internal/env/knowledge/documentpolicy"
+	"github.com/Thadopz/telltale/internal/env/knowledge/vectorstore"
 )
 
 func TestKnowledgeAnnotateCLIUsesMetadataWithoutModelCalls(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("SUPERBIZ_SQLITE_PATH", filepath.Join(dir, "policy.db"))
-	if err := storage.Initialize(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = g.DB().Close(context.Background()) })
 	source := "cli-policy-fixture"
 	if err := vectorstore.UpsertKnowledgeDocuments(t.Context(), []string{"cli-policy-doc"}, []string{"原文保持不变"}, []string{`{"_source":"cli-policy-fixture"}`}, [][]float32{{1, 0}}); err != nil {
 		t.Fatal(err)

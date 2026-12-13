@@ -21,6 +21,7 @@ bin
 
 manifest/docker/volumes
 data/memory/
+data/sandboxes/
 data/*.db
 *.go.[0-9]*
 reports/
@@ -28,7 +29,5 @@ Frontend/
 frontend/
 *Frontend/
 *frontend/
-docs/
-**/docs/
 __pycache__/
 *.pyc

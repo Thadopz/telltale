@@ -4,32 +4,21 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/Thadopz/telltale/internal/ai/documentpolicy"
-	"github.com/Thadopz/telltale/internal/ai/vectorstore"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/Thadopz/telltale/internal/ai/agent/knowledge_index_pipeline"
-	retriever "github.com/Thadopz/telltale/internal/ai/retriever"
 	"github.com/Thadopz/telltale/internal/appconfig"
-	"github.com/Thadopz/telltale/utility/storage"
+	"github.com/Thadopz/telltale/internal/env/knowledge/documentpolicy"
+	"github.com/Thadopz/telltale/internal/env/knowledge/vectorstore"
+	"github.com/Thadopz/telltale/internal/knowledgeindex/pipeline"
+	retriever "github.com/Thadopz/telltale/internal/knowledgeindex/retriever"
+	"github.com/Thadopz/telltale/internal/storage"
 	"github.com/cloudwego/eino/components/document"
 	einoretriever "github.com/cloudwego/eino/components/retriever"
-	"github.com/gogf/gf/v2/frame/g"
 )
-
-// RunKnowledge is shared by telltale knowledge and the historical knowledge
-// and recall commands.
-func RunKnowledge(ctx context.Context, args []string) error {
-	configDir, commandArgs, err := splitConfigDir(args)
-	if err != nil {
-		return usageError(err)
-	}
-	return runKnowledge(ctx, commandArgs, configDir, os.Stdout)
-}
 
 func runKnowledge(ctx context.Context, args []string, configDir string, output io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -80,13 +69,7 @@ func runKnowledgeIndex(ctx context.Context, args []string, output io.Writer) err
 
 	directory := strings.TrimSpace(*docsDir)
 	if directory == "" {
-		directory = "data/docs"
-		if value, err := g.Cfg().Get(ctx, "file_dir"); err == nil && value != nil {
-			configured := strings.TrimSpace(value.String())
-			if configured != "" && !strings.Contains(configured, "YOUR_") {
-				directory = configured
-			}
-		}
+		directory = appconfig.FileDirectory(ctx)
 	}
 	runner, err := knowledge_index_pipeline.BuildKnowledgeIndexing(ctx)
 	if err != nil {

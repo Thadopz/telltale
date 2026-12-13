@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Thadopz/telltale/internal/ai/evidence"
 	"github.com/Thadopz/telltale/internal/diagnosis"
+	"github.com/Thadopz/telltale/internal/env/evidence"
 )
 
 type fakeDiagnosticService struct {

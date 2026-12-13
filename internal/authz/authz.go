@@ -240,7 +240,7 @@ func (a *Authorizer) Authorize(ctx context.Context, call ToolCall) Decision {
 		if strings.TrimSpace(call.OperationID) == "" {
 			return Decision{Allowed: false, Reason: "write operation requires operation_id"}
 		}
-		if call.RequiresConfirm && !call.Confirmed {
+		if !call.Confirmed {
 			return Decision{Allowed: false, Reason: "write operation requires confirmation"}
 		}
 	}

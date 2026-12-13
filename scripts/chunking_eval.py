@@ -176,7 +176,7 @@ def project_probe():
     model.ledger["charged_upper_bound"] += reservation
     save(model.ledger_path, model.ledger)
     environment = dict(os.environ, TELLTALE_CHUNKING_PROBE=str(OUT))
-    result = subprocess.run(["go", "test", "./internal/ai/agent/knowledge_index_pipeline", "-run", "TestProductionEmbeddingProbe", "-count=1", "-v"], cwd=ROOT, env=environment, capture_output=True, text=True)
+    result = subprocess.run(["go", "test", "./internal/knowledgeindex/pipeline", "-run", "TestProductionEmbeddingProbe", "-count=1", "-v"], cwd=ROOT, env=environment, capture_output=True, text=True)
     (OUT / "production-probe.txt").write_text(result.stdout+result.stderr, encoding="utf-8")
     entry["status"] = "success" if result.returncode == 0 else "failed"
     save(model.ledger_path, model.ledger)

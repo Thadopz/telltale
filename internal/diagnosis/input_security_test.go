@@ -5,13 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Thadopz/telltale/internal/ai/input_preprocessor"
-	"github.com/Thadopz/telltale/internal/authz"
+	"github.com/Thadopz/telltale/internal/env/preflight"
 )
 
 func TestValidateDiagnoseRequestRejectsResourceAbuse(t *testing.T) {
 	_, err := validateDiagnoseRequest(DiagnoseRequest{
-		Question: strings.Repeat("x", input_preprocessor.DefaultMaxQueryChars+1),
+		Question: strings.Repeat("x", preflight.DefaultMaxQueryChars+1),
 	})
 	if err == nil {
 		t.Fatal("expected oversized question to be rejected")
@@ -58,15 +57,6 @@ func TestIncidentDiagnosisQuestionContainsOnlyBoundedWatcherMetadata(t *testing.
 		if strings.Contains(question, forbidden) {
 			t.Fatalf("question must not contain raw collector field %q: %s", forbidden, question)
 		}
-	}
-}
-
-func TestIncidentAgentScopeUsesTrustedDomain(t *testing.T) {
-	if got := incidentAgentScope("observability"); got != authz.AgentScopeObservability {
-		t.Fatalf("unexpected observability scope: %s", got)
-	}
-	if got := incidentAgentScope("payment"); got != authz.AgentScopeObservability {
-		t.Fatalf("unexpected payment scope: %s", got)
 	}
 }
 

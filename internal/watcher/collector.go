@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Thadopz/telltale/internal/ai/evidence"
-	aitools "github.com/Thadopz/telltale/internal/ai/tools"
+	"github.com/Thadopz/telltale/internal/env/evidence"
+	"github.com/Thadopz/telltale/internal/env/telemetry"
+	telemetryproviders "github.com/Thadopz/telltale/internal/env/telemetry/providers"
+	aitools "github.com/Thadopz/telltale/internal/runner/eino/tools"
 	"strconv"
 	"strings"
 	"time"
@@ -17,13 +19,22 @@ type Collector interface {
 	Collect(context.Context, Rule, time.Time) (Snapshot, error)
 }
 
-type ToolCollector struct{}
+type ToolCollector struct {
+	service *telemetry.Service
+}
 
 func NewToolCollector() *ToolCollector {
-	return &ToolCollector{}
+	return NewTelemetryCollector(telemetryproviders.NewDefaultService())
+}
+
+func NewTelemetryCollector(service *telemetry.Service) *ToolCollector {
+	return &ToolCollector{service: service}
 }
 
 func (c *ToolCollector) Collect(ctx context.Context, rule Rule, now time.Time) (Snapshot, error) {
+	if rule.Collector == CollectorPrometheusAlerts {
+		return c.collectPrometheusAlerts(ctx, rule, now)
+	}
 	invokable, arguments, err := collectorTool(rule, now)
 	if err != nil {
 		return Snapshot{}, err
@@ -49,6 +60,50 @@ func (c *ToolCollector) Collect(ctx context.Context, rule Rule, now time.Time) (
 
 	evidenceID := ""
 	if record, ok := envelope.UsableEvidence(); ok {
+		evidenceID = record.EvidenceID
+	}
+	return Snapshot{
+		RuleID:      rule.ID,
+		CollectedAt: now,
+		Value:       value,
+		SampleCount: sampleCount,
+		EvidenceID:  evidenceID,
+		RawOutput:   rawOutput,
+	}, nil
+}
+
+func (c *ToolCollector) collectPrometheusAlerts(ctx context.Context, rule Rule, now time.Time) (Snapshot, error) {
+	req := telemetry.AlertsRequest{
+		MatchLabels: rule.MatchLabels,
+		States:      rule.AlertStates,
+	}
+	dataset, err := c.service.QueryAlerts(ctx, req)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("%s collector failed: %w", rule.Collector, err)
+	}
+	envelope := telemetry.BuildAlertEnvelope(req, dataset, dataset.Message)
+	envelope = evidence.IssueEnvelope(envelope, evidence.IssueMetadata{
+		Issuer:       "query_prometheus_alerts",
+		RunID:        evidence.RunIDFromContext(ctx),
+		TrustLevel:   evidence.ContentTrustTrustedLocal,
+		ExpiresAfter: 10 * time.Minute,
+	})
+	rawBytes, err := json.Marshal(envelope)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("marshal %s collector envelope: %w", rule.Collector, err)
+	}
+	rawOutput := string(rawBytes)
+	parsed := evidence.Parse(rawOutput).Envelope
+	value, err := snapshotValue(parsed.Data, rule)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("read value for rule %s: %w", rule.ID, err)
+	}
+	sampleCount, err := snapshotSampleCount(parsed.Data, rule)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("read sample count for rule %s: %w", rule.ID, err)
+	}
+	evidenceID := ""
+	if record, ok := parsed.UsableEvidence(); ok {
 		evidenceID = record.EvidenceID
 	}
 	return Snapshot{

@@ -1,0 +1,29 @@
+name: Agent contracts
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Lint and exercise agent boundaries
+        shell: bash
+        run: |
+          packages=(
+            ./internal/authz/... ./internal/actions ./internal/diagnosis
+            ./internal/env ./internal/env/verifier ./internal/env/sqlobserve
+            ./internal/env/telemetry/... ./cmd/telltale-replay-metrics
+            ./internal/detection ./cmd/telltale-detection-eval
+            ./internal/envbridge ./internal/runner/eino/tools ./internal/watcher
+            ./internal/runner/eino/skills ./internal/runner/eino/project_context
+            ./internal/runner/codex
+          )
+          go vet "${packages[@]}"
+          go test -count=1 "${packages[@]}"
+          go test -count=1 ./internal/runner/eino/chat_pipeline/execution \
+            -run '^Test(CoordinatorSystemPrompt|PromptKeepsDynamicContext|DomainAgentInstructions|CoordinatorRoutesGenericLogs)'
+          go test -count=1 ./cmd/telltale-compression-eval -run '^TestProjectDocumentSources$'

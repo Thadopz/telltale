@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Thadopz/telltale/internal/ai/sqlobserve"
+	"github.com/Thadopz/telltale/internal/env/sqlobserve"
 	"github.com/gogf/gf/v2/frame/g"
 )
 
