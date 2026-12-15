@@ -253,7 +253,7 @@ func (b *Bridge) register() {
 				return b.session.InspectService(args.WindowRequest, observationOptions(args.Materialize)...)
 			})
 		})
-		registerTool(b, "compare_windows", "Compare service metrics in a baseline_start/baseline_end window and a later start/end window. Use RFC3339. Prometheus instance and labels filter both windows and cannot combine with log_source or trace_source. Check gaps before interpreting differences.", func(args windowArgs) (evidence.Envelope, error) {
+		registerTool(b, "compare_windows", "Compare baseline_start/baseline_end to later start/end (RFC3339). Prometheus filters apply to both windows and exclude log_source and trace_source. Check gaps. Gauge calibration uses a median/MAD band with a configured minimum change. within_noise_band means ordinary variation for that metric. Check independent evidence before inferring a fault.", func(args windowArgs) (evidence.Envelope, error) {
 			return b.observe("compare_windows", func() (evidence.Envelope, error) {
 				return b.session.CompareWindows(args.WindowRequest, observationOptions(args.Materialize)...)
 			})

@@ -11,7 +11,10 @@ from collections import defaultdict
 from pathlib import Path
 
 
-OUTPUT = Path(__file__).resolve().parents[2] / "temp/p14-data"
+CALIBRATION = "--calibration" in sys.argv
+OUTPUT = Path(__file__).resolve().parents[2] / "temp" / (
+    "p15-data" if CALIBRATION else "p14-data"
+)
 HOST = "127.0.0.1"
 MODES = {"normal": [], "delay": ["delay", "15ms"], "loss": ["loss", "4%"]}
 
@@ -147,7 +150,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if any(OUTPUT.iterdir()):
         raise RuntimeError(f"请先归档已有采集目录 {OUTPUT}")
-    modes = ["delay", "loss"] * 2 + ["normal"]
+    modes = ["delay", "loss"] * 2 + ["normal"] * (3 if CALIBRATION else 1)
     random.SystemRandom().shuffle(modes)
     jobs = {}
     for mode in modes:
@@ -183,7 +186,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1:
+    if sys.argv[1:] in ([], ["--calibration"]):
         main()
     else:
         if os.path.samefile("/proc/self/ns/net", f"/proc/{os.getppid()}/ns/net"):

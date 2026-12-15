@@ -14,6 +14,10 @@ tools:
         environment_label: environment
         services:
           inventory: tool:metrics.read
+        # 双窗比较步长应与实际采集间隔匹配。噪声下限按 gauge 原单位填写。
+        comparison_step_seconds: 15
+        noise_floors:
+          inventory_queue_depth: 5
         metric_semantics:
           inventory_queue_depth:
             type: gauge

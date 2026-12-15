@@ -39,8 +39,11 @@ const (
 // SourceConfig defines one explicit telemetry security boundary.
 // Backend tenant headers and credentials come only from server configuration.
 type SourceConfig struct {
-	MetricSemantics map[string]MetricSemantic `json:"metric_semantics,omitempty"`
-	EntityLinks     []EntityLink              `json:"entity_links,omitempty"`
+	// Only for Prometheus window comparisons. Floors are in the gauge's native unit.
+	ComparisonStepSeconds int                       `json:"comparison_step_seconds,omitempty"`
+	NoiseFloors           map[string]float64        `json:"noise_floors,omitempty"`
+	MetricSemantics       map[string]MetricSemantic `json:"metric_semantics,omitempty"`
+	EntityLinks           []EntityLink              `json:"entity_links,omitempty"`
 	// 由数据源管理员按指标单位校准，不能由调查请求覆盖。
 	DetectionFloors  map[string]float64          `json:"detection_floors,omitempty"`
 	Kind             SourceKind                  `json:"kind"`

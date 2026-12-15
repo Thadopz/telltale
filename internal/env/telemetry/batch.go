@@ -199,6 +199,7 @@ func (s *Service) QueryMetricBatch(ctx context.Context, input []Query) (out []Me
 			data[j].BaselineSeries = base[j].Series
 			data[j].BaselineStatus = base[j].Status
 			data[j].BaselineQuality = &base[j].Quality
+			data[j].Warnings = append(data[j].Warnings, base[j].Warnings...)
 		}
 	}
 	for j, i := range missing {

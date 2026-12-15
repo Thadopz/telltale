@@ -28,6 +28,9 @@ func TestTelemetryExampleDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := sources["metrics_prod"]
+	if app.ComparisonStepSeconds != 15 || app.NoiseFloors["inventory_queue_depth"] != 5 {
+		t.Fatal("missing window calibration")
+	}
 	def := app.MetricSemantics["inventory_queue_depth"]
 	if def.Type != telemetry.MetricTypeGauge || def.Unit != "items" || len(app.EntityLinks) != 1 {
 		t.Fatalf("invalid application discovery configuration: %+v", app)

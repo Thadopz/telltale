@@ -88,14 +88,26 @@ func runNetworkCase(t *testing.T, c labCase) {
 	_, err := rand.Read(key)
 	must(err)
 	t.Setenv(telemetry.LocatorKeyEnv, base64.StdEncoding.EncodeToString(key))
+	source := telemetry.SourceConfig{
+		Kind:   telemetry.KindPrometheus,
+		URL:    "http://127.0.0.1:19138",
+		Tenant: "offline", Environment: "lab",
+		Services:     map[string]authz.Permission{id: authz.PermMetricsRead},
+		ServiceLabel: "service", EnvironmentLabel: "environment",
+	}
+	if os.Getenv("LAB_CALIBRATION") == "1" {
+		source.ComparisonStepSeconds = 1
+		source.NoiseFloors = map[string]float64{
+			"lab_tcp_echo_rtt_seconds": 0.001,
+			"lab_udp_echo_rtt_seconds": 0.001,
+		}
+		source.MetricSemantics = map[string]telemetry.MetricSemantic{
+			"lab_tcp_echo_rtt_seconds": {Type: telemetry.MetricTypeGauge, Unit: "seconds"},
+			"lab_udp_echo_rtt_seconds": {Type: telemetry.MetricTypeGauge, Unit: "seconds"},
+		}
+	}
 	svc := providers.NewDefaultService(telemetry.WithSources(map[string]telemetry.SourceConfig{
-		"network": {
-			Kind:   telemetry.KindPrometheus,
-			URL:    "http://127.0.0.1:19138",
-			Tenant: "offline", Environment: "lab",
-			Services:     map[string]authz.Permission{id: authz.PermMetricsRead},
-			ServiceLabel: "service", EnvironmentLabel: "environment",
-		},
+		"network": source,
 	}))
 	ws, err := sandbox.Open("lab-"+id, sandbox.Options{Root: t.TempDir(), Retention: sandbox.RemoveOnClose})
 	must(err)

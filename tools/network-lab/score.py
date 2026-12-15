@@ -73,6 +73,10 @@ def evidence(audit, window):
             )
             if complete and all(number(value) for value in pair.values()):
                 measured[name] = {"stat": key, **pair}
+                if signal.get("calibration") and data.get("step_seconds") == 1 and all(
+                    signal[phase].get("samples") == 36 for phase in pair
+                ):
+                    measured[name]["calibration"] = signal["calibration"]
     return verified, measured
 
 
@@ -96,7 +100,7 @@ def read_response(path):
     return response if isinstance(response, dict) else {}, usage
 
 
-def score(directory, window, expected):
+def score(directory, window, expected, calibrated=False):
     service = window["service"]
     folder = directory / service
     errors = []
@@ -126,6 +130,17 @@ def score(directory, window, expected):
         checks[field] = isinstance(value, str) and value.strip() != ""
     for layer, metrics in LAYERS.items():
         checks[layer] = bool(metrics.intersection(measured))
+    if calibrated:
+        for protocol in ("tcp", "udp"):
+            metric = measured.get(f"lab_{protocol}_echo_rtt_seconds", {})
+            band = metric.get("calibration", {})
+            checks[f"{protocol}_calibration"] = (
+                band.get("state") in {
+                    "within_noise_band", "sustained_increase", "sustained_decrease", "mixed"
+                }
+                and number(band.get("absolute_threshold"))
+                and band["absolute_threshold"] >= 0.001
+            )
     errors.extend(key for key, ok in checks.items() if not ok)
     return {
         "service": service,
@@ -145,12 +160,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("collection", type=Path)
     parser.add_argument("results", type=Path)
+    parser.add_argument("--calibration", action="store_true")
+    parser.add_argument("--controls", type=Path, help="同题关闭校准的正常对照结果目录")
+    parser.add_argument("--historical", action="store_true", help="只评原五题数据中的正常对照复测")
     args = parser.parse_args()
+    if args.historical and args.calibration:
+        parser.error("历史回归和新一轮实验需分开评分")
     windows = load(args.collection / "windows.json")
     truth = load(args.collection / "truth.json")
     queues = load(args.collection / "tc.json")
-    if Counter(item["mode"] for item in truth.values()) != Counter(delay=2, loss=2, normal=1):
-        parser.error("必须包含两组延迟、两组丢包和一组正常对照")
+    controls = 3 if args.calibration else 1
+    if Counter(item["mode"] for item in truth.values()) != Counter(delay=2, loss=2, normal=controls):
+        parser.error(f"必须包含两组延迟、两组丢包和{controls}组正常对照")
     if not truth or Counter(w["service"] for w in windows) != Counter(truth.keys()):
         parser.error("采集窗口和真值中的服务必须非空且一一对应")
     cases = []
@@ -160,6 +181,8 @@ def main():
         if not re.fullmatch(r"svc-[0-9a-f]{6}", service):
             parser.error("服务编号格式错误")
         expected = truth[service]["mode"]
+        if args.historical and expected != "normal":
+            continue
         queue = queues[service]
         observed = queue["incident"]
         dropped = re.search(r"dropped (\d+)", observed)
@@ -167,7 +190,16 @@ def main():
         if ("qdisc noqueue" not in queue["baseline"] or signature[expected] not in observed
                 or not dropped or (int(dropped[1]) > 0) != (expected == "loss")):
             parser.error(f"{service} 内核队列记录与实验条件不符")
-        case = score(args.results, window, expected)
+        case = score(args.results, window, expected, args.calibration or args.historical)
+        if args.controls and expected == "normal":
+            if load(args.controls / service / "prompt.json") != load(args.results / service / "prompt.json"):
+                parser.error(f"{service} 对照题目不一致")
+            control = score(args.controls, window, expected)
+            if set(control["errors"]) - {"verdict"} or any(
+                "calibration" in metric for metric in control["metrics"].values()
+            ):
+                parser.error(f"{service} 缺少有效的未校准对照")
+            case["control"] = control
         cases.append(case)
         usage.update(case["usage"])
     passed = sum(case["passed"] for case in cases)
@@ -175,6 +207,8 @@ def main():
         "total": len(cases),
         "correct": sum(case["verdict"] == case["expected"] for case in cases),
         "passed": passed,
+        "normal_verdicts": Counter(c["verdict"] for c in cases if c["expected"] == "normal"),
+        "control_verdicts": Counter(c["control"]["verdict"] for c in cases if "control" in c),
         "usage": usage,
         "cases": cases,
     }

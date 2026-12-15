@@ -157,13 +157,14 @@ func metricSample(status telemetry.QueryStatus, quality telemetry.DataQuality, s
 }
 
 type windowComparison struct {
-	Name       string               `json:"name"`
-	Source     string               `json:"source"`
-	Unit       string               `json:"unit,omitempty"`
-	MetricType telemetry.MetricType `json:"metric_type,omitempty"`
-	Current    windowSample         `json:"current"`
-	Baseline   *windowSample        `json:"baseline,omitempty"`
-	Delta      *float64             `json:"mean_delta,omitempty"`
+	Calibration *noiseComparison     `json:"calibration,omitempty"`
+	Name        string               `json:"name"`
+	Source      string               `json:"source"`
+	Unit        string               `json:"unit,omitempty"`
+	MetricType  telemetry.MetricType `json:"metric_type,omitempty"`
+	Current     windowSample         `json:"current"`
+	Baseline    *windowSample        `json:"baseline,omitempty"`
+	Delta       *float64             `json:"mean_delta,omitempty"`
 }
 
 func (c *windowComparison) compare(base windowSample) {
@@ -272,13 +273,19 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 		metadata.Truncated = found.Quality.Truncated || len(found.Records) > len(names) || found.Status == telemetry.StatusPartial
 	}
 	rows := make([]windowComparison, 0, len(names)+2)
+	step := inspectionStep(duration, replay)
+	source := sources[req.Source]
+	if !replay && req.BaselineStart != "" && source.ComparisonStepSeconds > 0 {
+		// Respect the provider's point budget even for long comparisons.
+		step = max(source.ComparisonStepSeconds, int(duration/time.Second)/(2000/inspectionLimit)+1)
+	}
 	queries := make([]telemetry.Query, len(names))
 	for i, name := range names {
 		if strings.TrimSpace(name) == "" {
 			return evidence.Envelope{}, fmt.Errorf("empty metric name")
 		}
 		queries[i] = q
-		queries[i].StepSeconds = inspectionStep(duration, replay)
+		queries[i].StepSeconds = step
 		queries[i].Metric = name
 		queries[i].BaselineStart, queries[i].BaselineEnd = req.BaselineStart, req.BaselineEnd
 	}
@@ -295,6 +302,9 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 			}
 			if data.BaselineQuality != nil {
 				row.compare(metricSample(data.BaselineStatus, *data.BaselineQuality, data.BaselineSeries))
+			}
+			if floor, ok := source.NoiseFloors[row.Name]; ok && !replay && req.BaselineStart != "" {
+				row.Calibration = compareNoise(data, floor)
 			}
 			rows = append(rows, row)
 		}
@@ -316,6 +326,9 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 	metadata.ReturnedRows = len(rows)
 	partial := len(names) == 0
 	for _, row := range rows {
+		if row.Calibration != nil && row.Calibration.State == "insufficient" {
+			partial = true
+		}
 		for _, sample := range []*windowSample{&row.Current, row.Baseline} {
 			if sample != nil {
 				metadata.Truncated = metadata.Truncated || sample.Truncated
@@ -331,7 +344,7 @@ func (s *Session) inspectWindows(ctx context.Context, req WindowRequest) (eviden
 	payload, err := artifacts.RedactObservationPayload("inspect_service", map[string]any{
 		"request":      req,
 		"signals":      rows,
-		"step_seconds": inspectionStep(duration, replay),
+		"step_seconds": step,
 		"backend":      sources[req.Source].Kind,
 	})
 	if err != nil {
