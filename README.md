@@ -9,27 +9,18 @@ Telltale 是一个证据驱动的后端异常检测与故障诊断 Agent，使�
 ```mermaid
 flowchart TD
     User["命令行 / HTTP API / 异常巡检"] --> Diag["DiagnosticService 诊断服务"]
-    Diag --> Prep["Eino 执行器：上下文准备与会话压缩"]
-    Diag --> Codex["Codex 执行器"]
-    Codex --> Bridge["MCP 环境桥接"]
-    Bridge --> Env["诊断环境：只读观测、沙箱与证据验证"]
-    Env --> Output
-    Prep --> Budget["ContextBudget 预算分配"]
-    Budget --> Coord["telltale_chat 主协调 Agent"]
+    Diag --> Runner["诊断执行器"]
+    Runner --> Env["诊断环境与只读工具"]
+    Env --> ObsTools["现场观测 · 指标、日志、链路与数据库"]
+    Env --> MechTools["机制检索 · 内部文档与代码快照"]
 
-    Coord --> Obs["observability_agent 运行态观测专家"]
-    Coord --> Mech["mechanism_agent 设计与实现专家"]
-
-    Obs --> ObsTools["指标 / 日志 / 链路 / 支付 / K8s / 只读数据库工具"]
-    Mech --> MechTools["内部文档检索 / 受控代码快照检索"]
-
-    ObsTools --> Guard["Evidence 签名校验与 Claim 收敛"]
+    ObsTools --> Guard["证据签名校验与诊断结论验证"]
     MechTools --> Guard
     Guard --> Output["结构化诊断结论与证据缺口报告"]
 
-    Storage[("SQLite 本地存储")] --- Prep
+    Storage[("SQLite 本地存储")] --- Runner
     Storage --- MechTools
-    Storage --- MemWorker["MemoryWorker Profile/Event 异步提取"]
+    Storage --- MemWorker["异步记忆提取"]
 ```
 
 现场观测用于判断故障范围，文档与代码用于解释机制。诊断只读，高风险变更须走[独立审批流程](docs/security-and-authz.md)。[执行器与上下文](docs/agent-architecture.md)介绍 Eino 和 Codex 的职责、预算及权限边界。
